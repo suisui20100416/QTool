@@ -33,6 +33,7 @@ import de.robv.android.xposed.XposedHelpers;
 public class EnvHook {
     private static final String TAG = "EnvHook";
     private static final AtomicBoolean IsInit = new AtomicBoolean();
+    private static final AtomicBoolean ActivityProxyInitStarted = new AtomicBoolean();
 
     public static void HookForContext() {
         //由于很多环境的初始化都需要Context来进行,所有这里选择直接Hook获取Context再进行初始化
@@ -63,6 +64,7 @@ public class EnvHook {
                     //然后注入资源
                     EzXHelperInit.INSTANCE.initAppContext(HookEnv.AppContext, false, true);
                     ResUtils.StartInject(HookEnv.AppContext);
+                    if (HookEnv.IsMainProcess) ActivityProxyCompat.prepareContextFallback(HookEnv.AppContext);
                     //然后进行延迟Hook,同时如果目录未设置的时候能弹出设置界面
                     HookForDelay();
                     if (HostInfo.getVerCode() < QQVersion.QQ_8_8_35) return;
@@ -75,7 +77,6 @@ public class EnvHook {
                     SettingInject.startInject();
 
                     if (HookEnv.ExtraDataPath != null) {
-                        InitActivityProxy();
                         //在外部数据路径不为空且有效的情况下才加载Hook,防止意外导致的设置项目全部丢失
 
                         CoreLoader.onBeforeLoad();
@@ -114,6 +115,7 @@ public class EnvHook {
                 //然后注入资源
                 EzXHelperInit.INSTANCE.initAppContext(HookEnv.AppContext, false, true);
                 ResUtils.StartInject(HookEnv.AppContext);
+                if (HookEnv.IsMainProcess) ActivityProxyCompat.prepareContextFallback(HookEnv.AppContext);
                 //然后进行延迟Hook,同时如果目录未设置的时候能弹出设置界面
                 HookForDelay();
                 if (HostInfo.getVerCode() < QQVersion.QQ_8_8_35) return;
@@ -126,7 +128,6 @@ public class EnvHook {
                 SettingInject.startInject();
 
                 if (HookEnv.ExtraDataPath != null) {
-                    InitActivityProxy();
                     //在外部数据路径不为空且有效的情况下才加载Hook,防止意外导致的设置项目全部丢失
 
                     CoreLoader.onBeforeLoad();
@@ -152,9 +153,25 @@ public class EnvHook {
     }
 
     private static void InitActivityProxy() {
-        if (HookEnv.IsMainProcess) {
+        if (!HookEnv.IsMainProcess) return;
+        try {
+            if (!ActivityProxyInitStarted.compareAndSet(false, true)) {
+                return;
+            }
+            XposedBridge.log("[QTool]ActivityProxy init start");
+            if (HookEnv.AppContext == null) {
+                XposedBridge.log("[QTool]ActivityProxy host context unavailable");
+                return;
+            }
             EzXHelperInit.INSTANCE.initActivityProxyManager(BuildConfig.APPLICATION_ID, "com.tencent.mobileqq.activity.AboutActivity", moduleLoader, HookEnv.mLoader);
+            if (!ActivityProxyCompat.install(HookEnv.AppContext)) {
+                XposedBridge.log("[QTool]ActivityProxy compatibility hooks unavailable");
+                return;
+            }
             EzXHelperInit.INSTANCE.initSubActivity();
+            XposedBridge.log("[QTool]ActivityProxy init completed");
+        } catch (Throwable e) {
+            XposedBridge.log("[QTool]ActivityProxy init failed: " + e.getClass().getSimpleName());
         }
 
     }
@@ -179,17 +196,9 @@ public class EnvHook {
                     return;
                 }
                 CoreLoader.onAfterLoad();
+                InitAppCenter();
 
                 InitActivityProxy();
-                InitAppCenter();
-                /*
-                Utils.PostToMain(()->{
-                    new CommonHookLoaderDialog(Utils.getTopActivity()).showDialog();
-                });
-
-                 */
-
-
                 XposedBridge.log("[QTool]Delay Hook End,time cost:" + (System.currentTimeMillis() - timeStart) + "ms");
             });
         }
